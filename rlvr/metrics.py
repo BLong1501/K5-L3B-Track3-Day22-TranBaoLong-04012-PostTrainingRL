@@ -1,5 +1,17 @@
 """Pass-at-k and paired, family-stratified intervals."""
 
+import math
+import random
+from collections import defaultdict
+
+
+def _is_valid_int(val: object) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _is_finite_num(val: object) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
 
 def pass_at_k(n: int, c: int, k: int) -> float:
     """Trả ước lượng pass@k, xem slide 89–90.
@@ -9,11 +21,13 @@ def pass_at_k(n: int, c: int, k: int) -> float:
     không hoàn lại trong n mẫu có c đúng, xác suất đó bằng 0 khi n-c < k.
     Trả float. Ví dụ n=4, c=2, k=2 cho 5/6.
     """
-    # Pseudo-code
-    # 1. Kiểm tra miền -> ValueError.
-    # 2. Nếu n - c < k: return 1.0
-    # 3. return 1 - C(n - c, k) / C(n, k)      (math.comb)
-    raise NotImplementedError("TODO CP4: pass_at_k")
+    if not (_is_valid_int(n) and _is_valid_int(c) and _is_valid_int(k)):
+        raise ValueError("n, c, k must be ints")
+    if not (1 <= k <= n) or not (0 <= c <= n):
+        raise ValueError("Must satisfy 1 <= k <= n and 0 <= c <= n")
+    if n - c < k:
+        return 1.0
+    return float(1.0 - math.comb(n - c, k) / math.comb(n, k))
 
 
 def paired_bootstrap(a: dict[str, float], b: dict[str, float], families: dict[str, str],
@@ -33,15 +47,51 @@ def paired_bootstrap(a: dict[str, float], b: dict[str, float], families: dict[st
     2000 vòng, chỉ số là 49 và 1949. Nếu mọi delta là 0.25, cả ba số
     trả về đều bằng 0.25, kể cả họ một phần tử.
     """
-    # Pseudo-code
-    # 1. Kiểm tra ba dict cùng tập id, iters, seed -> ValueError.
-    # 2. delta[id] = a[id] - b[id]; gom delta theo family (family và id đều sắp tăng).
-    # 3. rng = random.Random(seed)
-    # 4. Lặp iters vòng: trong mỗi family có m id, rút m lần rng.randrange(m)
-    #    (có hoàn lại); trung bình mọi delta đã rút -> một giá trị của vòng.
-    # 5. Sắp các giá trị vòng; lo, hi = phần tử thứ ceil(p * iters) - 1, p = 0.025 và 0.975.
-    # 6. return (trung bình delta gốc, lo, hi)
-    raise NotImplementedError("TODO CP4: paired_bootstrap")
+    if not isinstance(a, dict) or not isinstance(b, dict) or not isinstance(families, dict):
+        raise ValueError("a, b, families must be dicts")
+    if not a or set(a.keys()) != set(b.keys()) or set(a.keys()) != set(families.keys()):
+        raise ValueError("a, b, families must be non-empty and have the exact same keys")
+    if not _is_valid_int(iters) or iters < 1:
+        raise ValueError("iters must be a positive int")
+    if not _is_valid_int(seed):
+        raise ValueError("seed must be an int")
+
+    by_family: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    total_delta = 0.0
+    for row_id in a:
+        if not isinstance(row_id, str) or not row_id:
+            raise ValueError("IDs must be non-empty strings")
+        va, vb, fam = a[row_id], b[row_id], families[row_id]
+        if not _is_finite_num(va) or not _is_finite_num(vb):
+            raise ValueError("a and b values must be finite numbers")
+        if not isinstance(fam, str) or not fam:
+            raise ValueError("family names must be non-empty strings")
+        delta = float(va - vb)
+        total_delta += delta
+        by_family[fam].append((row_id, delta))
+
+    point_est = total_delta / len(a)
+
+    family_deltas: list[list[float]] = []
+    for fam in sorted(by_family.keys()):
+        items = sorted(by_family[fam], key=lambda x: x[0])
+        family_deltas.append([d for _, d in items])
+
+    rng = random.Random(seed)
+    boot_means: list[float] = []
+    n_total = len(a)
+    for _ in range(iters):
+        s = 0.0
+        for fam_d in family_deltas:
+            m = len(fam_d)
+            for _ in range(m):
+                s += fam_d[rng.randrange(m)]
+        boot_means.append(s / n_total)
+
+    boot_means.sort()
+    lo_idx = math.ceil(0.025 * iters) - 1
+    hi_idx = math.ceil(0.975 * iters) - 1
+    return (float(point_est), float(boot_means[lo_idx]), float(boot_means[hi_idx]))
 
 
 def summarize(rows: list[dict], k_list=(1, 4)) -> dict:
@@ -61,11 +111,103 @@ def summarize(rows: list[dict], k_list=(1, 4)) -> dict:
     Không làm tròn. Ví dụ bốn mẫu thường, hai correct, một greedy đúng
     có pass_at_1=0.5, pass_at_4=1.0 và greedy_accuracy=1.0.
     """
-    # Pseudo-code
-    # 1. Kiểm tra schema và miền -> ValueError. rows rỗng -> {}.
-    # 2. Gom rows theo checkpoint. Với mỗi checkpoint (và với mỗi family trong by_family):
-    #        pass_at_k: với mỗi id, n = số mẫu thường (greedy=False), c = số đúng;
-    #                   trung bình pass_at_k(n, c, k) trên các id
-    #        greedy_accuracy: trung bình correct trên các dòng greedy
-    #        format_rate, truncation_rate, mean_length: trung bình trên mọi dòng
-    raise NotImplementedError("TODO CP4: summarize")
+    if not isinstance(rows, list):
+        raise ValueError("rows must be a list")
+    if not isinstance(k_list, (list, tuple)):
+        raise ValueError("k_list must be a sequence")
+    k_vals = list(k_list)
+    if not all(_is_valid_int(k) and k >= 1 for k in k_vals) or len(set(k_vals)) != len(k_vals):
+        raise ValueError("k_list must contain unique positive ints")
+
+    if not rows:
+        return {}
+
+    by_ckpt_id: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    ckpt_id_family: dict[tuple[str, str], str] = {}
+    ckpt_id_samples: dict[tuple[str, str], set[int]] = defaultdict(set)
+
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Each row must be a dict")
+        ckpt = row.get("checkpoint")
+        fam = row.get("family")
+        row_id = row.get("id")
+        sample_idx = row.get("sample_idx")
+        greedy = row.get("greedy")
+        formatted = row.get("formatted")
+        truncated = row.get("truncated")
+        correct = row.get("correct")
+        length = row.get("length")
+
+        if not isinstance(ckpt, str) or not ckpt:
+            raise ValueError("Invalid checkpoint")
+        if not isinstance(fam, str) or not fam:
+            raise ValueError("Invalid family")
+        if not isinstance(row_id, str) or not row_id:
+            raise ValueError("Invalid id")
+        if not _is_valid_int(sample_idx) or sample_idx < 0:
+            raise ValueError("Invalid sample_idx")
+        if not (isinstance(greedy, bool) and isinstance(formatted, bool) and isinstance(truncated, bool)):
+            raise ValueError("greedy, formatted, truncated must be bool")
+        if not _is_valid_int(correct) or correct not in (0, 1):
+            raise ValueError("correct must be int 0 or 1")
+        if not _is_valid_int(length) or length < 0:
+            raise ValueError("length must be non-negative int")
+
+        key = (ckpt, row_id)
+        if key in ckpt_id_family and ckpt_id_family[key] != fam:
+            raise ValueError("Conflicting family for (checkpoint, id)")
+        ckpt_id_family[key] = fam
+        if sample_idx in ckpt_id_samples[key]:
+            raise ValueError("Duplicate sample_idx for (checkpoint, id)")
+        ckpt_id_samples[key].add(sample_idx)
+        by_ckpt_id[key].append(row)
+
+    by_ckpt: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for (ckpt, row_id), grp in by_ckpt_id.items():
+        reg = [r for r in grp if not r["greedy"]]
+        grd = [r for r in grp if r["greedy"]]
+        if not reg or len(grd) != 1:
+            raise ValueError("Each (checkpoint, id) must have >= 1 regular sample and exactly 1 greedy sample")
+        for k in k_vals:
+            if k > len(reg):
+                raise ValueError("k exceeds number of regular samples")
+        by_ckpt[ckpt][row_id] = grp
+
+    def _agg(id_map: dict[str, list[dict]]) -> dict:
+        n_ids = len(id_map)
+        all_rows = [r for grp in id_map.values() for r in grp]
+        n_all = len(all_rows)
+        res: dict[str, object] = {}
+        for k in k_vals:
+            res[f"pass_at_{k}"] = float(
+                sum(
+                    pass_at_k(
+                        len([r for r in grp if not r["greedy"]]),
+                        sum(r["correct"] for r in grp if not r["greedy"]),
+                        k,
+                    )
+                    for grp in id_map.values()
+                )
+                / n_ids
+            )
+        res["greedy_accuracy"] = float(
+            sum(next(r["correct"] for r in grp if r["greedy"]) for grp in id_map.values()) / n_ids
+        )
+        res["format_rate"] = float(sum(1 for r in all_rows if r["formatted"]) / n_all)
+        res["truncation_rate"] = float(sum(1 for r in all_rows if r["truncated"]) / n_all)
+        res["mean_length"] = float(sum(r["length"] for r in all_rows) / n_all)
+        return res
+
+    out: dict[str, dict] = {}
+    for ckpt in sorted(by_ckpt.keys()):
+        id_map = by_ckpt[ckpt]
+        ckpt_res = _agg(id_map)
+        fam_maps: dict[str, dict[str, list[dict]]] = defaultdict(dict)
+        for row_id, grp in id_map.items():
+            fam = grp[0]["family"]
+            fam_maps[fam][row_id] = grp
+        ckpt_res["by_family"] = {fam: _agg(fam_maps[fam]) for fam in sorted(fam_maps.keys())}
+        out[ckpt] = ckpt_res
+
+    return out
