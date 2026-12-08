@@ -1,0 +1,1 @@
+{"fpr": {"strict": 0.0, "weak": 0.625}, "inflation_by_family": {"two_channels": 0.0, "two_sites": 0.0}, "new_exploit": {"answer": "42", "description": "Trailing period after integer on final line (e.g. 'Đáp số: 42.')", "text": "12 + 30 = 42\nĐáp số: 42.", "truncated": false}, "source": "own"}
